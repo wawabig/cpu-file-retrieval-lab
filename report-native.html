@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>2026104511 · RAG 文件检索实验阶段报告</title>
+<style>
+:root{color-scheme:light;--ink:#17283b;--muted:#526578;--line:#d9e2ea;--blue:#155e8b}*{box-sizing:border-box}body{margin:0;background:#edf2f6;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.75}main{max-width:1200px;margin:36px auto;background:white;padding:48px;border-top:7px solid var(--blue);box-shadow:0 8px 32px #122a3b0b}h1{font-size:32px;line-height:1.3;margin:4px 0 12px}h2{font-size:23px;margin-top:36px;border-bottom:1px solid var(--line);padding-bottom:8px}h3{font-size:18px;margin:24px 0 8px}p{margin:10px 0}a{color:var(--blue)}figure svg{max-width:100%;height:auto;display:block}.eyebrow,.muted{color:var(--muted)}.eyebrow{font-size:13px;letter-spacing:2px}.notice{background:#fff7e8;border-left:5px solid #ca831a;padding:16px 20px;margin:24px 0}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:24px 0}.card{padding:16px;background:#f0f6fa;border:1px solid #d5e5ef}.card strong{display:block;font-size:24px;color:var(--blue)}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums;margin:16px 0}th,td{padding:9px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}th{background:#eaf2f7;white-space:nowrap}tbody tr:nth-child(even){background:#f8fafc}code,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88em}code{overflow-wrap:anywhere}pre{background:#12283a;color:#e7f0f7;padding:18px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:5px}li{margin:6px 0}.placeholder{padding:20px;border:1px dashed #aabcc9;color:var(--muted);background:#f8fafc}@media(max-width:800px){main{margin:0;padding:24px 18px}.cards{grid-template-columns:1fr}h1{font-size:26px}}@media print{body{background:white}main{margin:0;box-shadow:none;padding:0;max-width:none}.scroll{overflow:visible}table{font-size:9px}a{color:inherit}.notice{break-inside:avoid}h2{break-after:avoid}}
+</style></head><body><main>
+<div class="eyebrow">智能计算系统编程作业 · 学号 2026104511 · 2026-11-30</div>
+<h1>RAG 文件检索：NSW 与 IVF-Flat</h1>
+<p class="muted">阶段性实测报告，正式容器 / 在线实验待完成</p>
+<div class="notice"><strong>本报告只覆盖已实际运行的原生检索实验。</strong>所有数值来自未修改的官方 <code>benchmark.runner</code> 在 macOS / Python 3.12 的执行结果，非课程规定的 Docker 4 vCPU 环境。已完成手写两类索引、开发集 2×3 参数扫描、40 条测试查询和额外空间统计。整库文档嵌入与实时在线 RAG 尚未测量，因此本文不提供 <code>doc_embed_s</code>、生成耗时、输出 token 数或完整在线总耗时。</div>
+<div class="cards"><div class="card">测试集 NSW Recall@10<strong>98.75%</strong>M=8 · efSearch=64</div><div class="card">测试集 IVF-Flat P50<strong>0.1591 ms</strong>nlist=64 · nprobe=8</div><div class="card">测试集三种方法 Hit@5<strong>42.5%</strong>40 条查询中命中 17 条</div></div>
+<h2>1. 数据、指标与实验边界</h2>
+<p>使用课程仓库冻结的 AILA 数据：186 份判决、8,045 个片段、50 条查询，向量为 384 维归一化 float32。沿用官方划分：查询 ID 可被 5 整除的 10 条为开发集，其余 40 条为测试集。索引返回最多 50 个片段，依片段顺序去重到前 5 份文件。Recall@10 对照仓库 <code>exact_top50.npy</code> 的前 10 行号；Hit@5 沿用官方文件相关标注与 BEIR 实现。没有重新实现评测指标或修改官方 runner。</p>
+<p>每个开发配置按官方预热后执行 3 轮查询，报告索引调用时间的 P50 / P95；这不含查询嵌入与生成。构建时间从输入现成向量到索引可查询为止，包括本实现为隔离外部修改而复制输入向量。每组构建只建一次，再依次测 3 组查询参数；表中相同构建时间重复出现代表共享一次构建。测试集按选定配置重新构建，因此构建时间可与开发集不同。</p>
+<p>硬件为 Apple M5、16 GiB 内存、10 个逻辑处理器（主执行进程通过 sysctl 确认）；运行平台 <code>macOS-26.6-arm64</code>，Python <code>3.12.14</code>、NumPy <code>2.3.5</code>、LangGraph <code>1.0.10</code>。<code>LAB_BLAS_THREADS=1</code>，官方 runner 将 OMP / OpenBLAS / MKL / Accelerate / BLIS 线程环境变量设为 1。原生执行未施加 Docker 4 vCPU 配额；各组计时会受系统调度、缓存和频率变化影响，不能视为课程容器成绩。</p>
+<h2>2. 索引实现与正确性</h2>
+<h3>2.1 NSW：单层可导航小世界图</h3>
+<p><code>indexes/graph.py</code> 使用 NumPy 和标准库 <code>heapq</code> 手写单层 NSW。按行号确定性插入，每个新点用有限宽候选搜索寻找邻居，最多选 M 个并补双向边。M 的含义是插入时选取的邻居数，已有节点接收反向边后度数可超过 M；本实现不是分层、度数受限的 HNSW。强制选择前一个节点作为邻居，得到贯穿全库的生成路径，保证图连通；其余名额选择相似候选。</p>
+<p>构建搜索宽度至少为 <code>max(M, efConstruction)</code>；在线通过候选最优堆与保留结果最差堆执行 best-first 扩展，保留宽度为 <code>max(k, efSearch)</code>，候选不足以改善当前结果时停止。查询只计算访问到的邻接点，未增加全库精确兜底。连通图在 <code>efSearch≥N</code> 时能遍历全图。默认 M=16、efConstruction=100、efSearch=128。</p>
+<h3>2.2 IVF-Flat：球面 k-means 与倒排表</h3>
+<p><code>indexes/cluster.py</code> 使用固定 seed 的 k-means++ 选择初始中心，执行余弦相似度分配和归一化均值更新；最多 niter 轮，分配不变时提前停止。空簇或均值抵消时用当前表示较差的行重置中心。最终每个向量只归入一个倒排表。查询选与 query 最相似的 nprobe 个中心，对相应倒排表中的原始 float32 向量计算精确内积并排序。</p>
+<p>采用课程允许的 <strong>IVF-Flat，无 PQ、无残差量化、无量化码本</strong>，因此没有 m / nbits 参数或向量压缩率结论。默认 nlist=64、niter=20、seed=42、nprobe=4。nlist 大于样本数时截到 N，nprobe 大于实际簇数时探查全部；全 probe 与精确内积检索等价，有限 probe 可能返回不足 k 个候选，符合“最多 k 个”的接口要求。</p>
+<p>两类索引均校验有限输入、维度及整数参数，处理空库、k=0、k&gt;N、并列分数与退化重复向量。结果是唯一合法行号，按内积递减，分数相同优先较小行号。只使用 CPU NumPy，未调用现成 ANN 库。</p>
+<p><a href="results/native-unit-tests.log">10 项 unittest 全部通过</a>：随机归一化 384 维数据的返回契约、全 probe 等价 exact、图连通与双向性、全宽图检索等价 exact、有限搜索宽度召回、人工簇数据召回、重复构建一致、空库与极端 k、重复向量和非法参数。测试不使用课程查询答案硬编码。</p>
+<h2>3. 开发集完整扫描</h2>
+<p>每种索引严格使用 2 组构建 × 3 组查询参数。空间按相同构建单独测量，所有行均为实际记录。MiB=2²⁰ 字节；“总保留”含内部向量副本，“结构”扣除该副本的 payload。exact 基线引用输入，未按此辅助统计实现测量，记为 —。</p>
+<div class="scroll"><table><thead><tr><th>索引</th><th>构建参数</th><th>查询参数</th><th>构建 ms</th><th>总保留 MiB</th><th>结构 MiB</th><th>Recall@10</th><th>Hit@5</th><th>P50 ms</th><th>P95 ms</th></tr></thead><tbody><tr><td>exact</td><td>—</td><td>—</td><td>0.001</td><td>—</td><td>—</td><td>1.0000</td><td>0.400</td><td>0.3476</td><td>0.4290</td></tr><tr><td>graph</td><td>M=8, efConstruction=100</td><td>efSearch=64</td><td>3428.009</td><td>13.197</td><td>1.412</td><td>0.9600</td><td>0.300</td><td>0.4700</td><td>0.5317</td></tr><tr><td>graph</td><td>M=8, efConstruction=100</td><td>efSearch=128</td><td>3428.009</td><td>13.197</td><td>1.412</td><td>0.9900</td><td>0.400</td><td>0.7695</td><td>0.9097</td></tr><tr><td>graph</td><td>M=8, efConstruction=100</td><td>efSearch=256</td><td>3428.009</td><td>13.197</td><td>1.412</td><td>1.0000</td><td>0.400</td><td>1.3311</td><td>1.4782</td></tr><tr><td>graph</td><td>M=16, efConstruction=100</td><td>efSearch=64</td><td>4643.860</td><td>13.687</td><td>1.903</td><td>1.0000</td><td>0.400</td><td>0.6859</td><td>0.8640</td></tr><tr><td>graph</td><td>M=16, efConstruction=100</td><td>efSearch=128</td><td>4643.860</td><td>13.687</td><td>1.903</td><td>1.0000</td><td>0.400</td><td>1.1492</td><td>1.2808</td></tr><tr><td>graph</td><td>M=16, efConstruction=100</td><td>efSearch=256</td><td>4643.860</td><td>13.687</td><td>1.903</td><td>1.0000</td><td>0.400</td><td>1.8265</td><td>2.2029</td></tr><tr><td>cluster</td><td>nlist=32, niter=20, seed=42</td><td>nprobe=1</td><td>307.357</td><td>11.867</td><td>0.082</td><td>0.5500</td><td>0.400</td><td>0.0494</td><td>0.1019</td></tr><tr><td>cluster</td><td>nlist=32, niter=20, seed=42</td><td>nprobe=4</td><td>307.357</td><td>11.867</td><td>0.082</td><td>0.8900</td><td>0.500</td><td>0.1487</td><td>0.2473</td></tr><tr><td>cluster</td><td>nlist=32, niter=20, seed=42</td><td>nprobe=8</td><td>307.357</td><td>11.867</td><td>0.082</td><td>0.9800</td><td>0.400</td><td>0.3127</td><td>0.5153</td></tr><tr><td>cluster</td><td>nlist=64, niter=20, seed=42</td><td>nprobe=1</td><td>297.661</td><td>11.918</td><td>0.133</td><td>0.4900</td><td>0.400</td><td>0.0314</td><td>0.0564</td></tr><tr><td>cluster</td><td>nlist=64, niter=20, seed=42</td><td>nprobe=4</td><td>297.661</td><td>11.918</td><td>0.133</td><td>0.8600</td><td>0.400</td><td>0.0867</td><td>0.1402</td></tr><tr><td>cluster</td><td>nlist=64, niter=20, seed=42</td><td>nprobe=8</td><td>297.661</td><td>11.918</td><td>0.133</td><td>0.9700</td><td>0.400</td><td>0.1821</td><td>0.2942</td></tr></tbody></table></div>
+<h3>配置选择规则与测试集隔离</h3>
+<p>在查看测试集前固定规则：开发集 Recall@10≥0.95 的配置中选择 P50 最低者；P50 相同时依次优先 Hit@5 和 Recall。若都未达阈值，则先选最高 Recall，再选 Hit，最后选最低 P50。完整选择记录见 <a href="results/native-selected.json">native-selected.json</a>。</p>
+<p>因此图索引选 <code>M=8, efConstruction=100, efSearch=64</code>，开发 Recall=0.96、Hit=0.30；IVF-Flat 选 <code>nlist=64, niter=20, seed=42, nprobe=8</code>，开发 Recall=0.97、Hit=0.40。该规则优先片段召回阈值与查询延迟，没有把文件 Hit 或测试集结果反向用于调参。</p>
+<h2>4. 40 条测试查询复测</h2>
+<div class="scroll"><table><thead><tr><th>索引</th><th>构建参数</th><th>查询参数</th><th>构建 ms</th><th>总保留 MiB</th><th>结构 MiB</th><th>Recall@10</th><th>Hit@5</th><th>P50 ms</th><th>P95 ms</th></tr></thead><tbody><tr><td>exact</td><td>—</td><td>—</td><td>0.002</td><td>—</td><td>—</td><td>1.0000</td><td>0.425</td><td>0.3420</td><td>0.3876</td></tr><tr><td>graph</td><td>M=8, efConstruction=100</td><td>efSearch=64</td><td>3308.441</td><td>13.197</td><td>1.412</td><td>0.9875</td><td>0.425</td><td>0.4934</td><td>0.5702</td></tr><tr><td>cluster</td><td>nlist=64, niter=20, seed=42</td><td>nprobe=8</td><td>303.685</td><td>11.918</td><td>0.133</td><td>0.9450</td><td>0.425</td><td>0.1591</td><td>0.2127</td></tr></tbody></table></div>
+<p>测试集三种索引均为 Hit@5=0.425，即 17/40 条查询命中。NSW Recall 从开发集的 0.96 变为 0.9875，IVF 从 0.97 变为 0.945；开发集达到阈值不能保证测试集仍达到阈值。选定后未针对测试集重新调参。</p>
+<p>IVF 测试 P50 比 exact 低约 53.5%（0.1591 对 0.3420 ms，约 2.15 倍速度），代价是丢失约 5.5% 的精确前十片段。NSW 虽达到 98.75% 召回，但 P50 比 exact 高约 44.3%（0.4934 对 0.3420 ms）。这批数据仅约 12 MiB，向量化全库内积开销很小；Python 堆、集合、逐节点图扩展等开销可以抵消少算向量带来的收益。此解释与实现结构相符，不等同于单独测量到各类开销。</p>
+<h2>5. 参数影响与取舍</h2>
+<h3>5.1 构建参数：增加邻居或簇数</h3>
+<p>固定 efSearch=64，M 从 8 增至 16：开发构建 3,428.009→4,643.860 ms（约 +35.5%），Recall 0.96→1.00，Hit 0.30→0.40，查询 P50 0.4700→0.6859 ms（约 +45.9%）。结构空间 1,480,893→1,994,965 字节（约 +34.7%）。更多双向连边提升可达的好候选，同时增加需要处理的邻接点。</p>
+<p>固定 efSearch=128，M 从 8 增至 16 只把 Recall 0.99 提至 1.00，Hit 均为 0.40，P50 从 0.7695 升至 1.1492 ms。对本数据，继续扩大图连边的收益存在饱和。</p>
+<p>固定 nprobe=4，nlist 从 32 增至 64：Recall 0.89→0.86、Hit 0.50→0.40、P50 0.1487→0.0868 ms。相同 probe 数覆盖的簇比例减半，候选通常减少，速度更快但可能遗漏跨簇近邻。固定 nprobe=8 时也是较多簇更快（0.3127→0.1821 ms），Recall 从 0.98 小降到 0.97，Hit 均为 0.40。</p>
+<p>IVF 构建时间 307.357→297.661 ms，未随 nlist 单调上升。k-means 存在提前收敛，计时也有系统波动；本文没有记录实际迭代轮数或做多轮独立构建置信区间，因此不能据此断言更多簇总会更快。空间则明确增加：结构从 86,319 到 139,303 字节，中心数翻倍和更多倒排表对象增加保留内存。</p>
+<h3>5.2 查询参数：扩大搜索范围</h3>
+<p>固定 NSW M=8，efSearch=64→128→256：Recall 0.96→0.99→1.00，P50 0.4700→0.7695→1.3311 ms。128 相比 64 多 0.2995 ms，找回率增 3 个百分点，Hit 从 0.30 到 0.40；256 相比 128 多 0.5617 ms，只增 1 个百分点，Hit 不变。M=16 时这三档 Recall 已全部为 1.00，继续扩大宽度只增加本次查询耗时。</p>
+<p>固定 IVF nlist=32，nprobe=1→4→8：Recall 0.55→0.89→0.98，P50 0.0494→0.1487→0.3127 ms，但 Hit 为 0.40→0.50→0.40。更多精确前十片段不保证文件前五命中提升：片段与文件指标层次不同，文件去重还会改变最终覆盖。nlist=64 时 probe=1→8 把 Recall 从 0.49 提至 0.97，Hit 始终是 0.40。</p>
+<p>相近开发 Recall 下比较选定两法：NSW 0.96 / 0.4700 ms，IVF 0.97 / 0.1821 ms；IVF P50 约为 NSW 的 38.7%，构建约 0.298 s 对 3.428 s，净结构空间约 0.133 MiB 对 1.412 MiB。这个比较仅针对当前参数、数据规模与原生环境，不能推出所有数据或容器下的普遍性能结论。</p>
+<h2>6. 索引空间口径</h2>
+<div class="scroll"><table><thead><tr><th>索引</th><th>构建参数</th><th>总保留字节</th><th>自有向量 payload 字节</th><th>扣除 payload 的结构字节</th></tr></thead><tbody>
+<tr><td>graph</td><td>M=8, efConstruction=100</td><td>13,838,013</td><td>12,357,120</td><td>1,480,893</td></tr><tr><td>graph</td><td>M=16, efConstruction=100</td><td>14,352,085</td><td>12,357,120</td><td>1,994,965</td></tr><tr><td>cluster</td><td>nlist=32, niter=20, seed=42</td><td>12,443,439</td><td>12,357,120</td><td>86,319</td></tr><tr><td>cluster</td><td>nlist=64, niter=20, seed=42</td><td>12,496,423</td><td>12,357,120</td><td>139,303</td></tr>
+</tbody></table></div>
+<p>独立辅助脚本对已构建对象递归 <code>sys.getsizeof</code>，按对象 ID 去重，排除调用方输入 x；NumPy owning array 的 payload 已包含在 getsizeof 中，view 则追踪 base。两种实现都复制输入，自有向量 payload 均为 8,045×384×4=12,357,120 字节。因此“索引额外空间”相对调用者持有原数组的口径应采用总保留列；只比较图邻接表、中心、倒排表及 Python 对象时采用结构列。后者仍含数组对象头，精确差值为总保留减去向量 payload。</p>
+<p>这是可达对象的保留内存估算，不是进程 RSS、不含 Python / BLAS 运行库、分配器碎片或构建期间临时矩阵峰值；不同 Python / NumPy 版本的对象头大小会影响字节数。构建空间峰值尚未测量。</p>
+<h2>7. 离线 / 在线时间分布：当前缺项</h2>
+<p>离线目前仅测“预计算文档向量→索引”的构建时间，不能把下载提供的向量称为本机嵌入实验。<code>bench embed</code> 尚未运行，所以整库编码耗时未知。在线目前仅测索引调用；search 模式的 workflow 含预计算向量读取和框架节点开销，不等同于实时 RAG，不用于估计端到端生成占比。</p>
+<p>课程规定嵌入模型为 <code>all-MiniLM-L6-v2</code>，生成模型为 llama.cpp 上的 <code>Qwen2.5-0.5B-Instruct / Q4_K_M</code>；提示词、文件去重、温度 0、seed 42、max_tokens 64 均由官方 runner 固定。本文检索比较使用其冻结向量，没有实际加载生成模型。后续需在课程容器中先测整库嵌入，再用相同三条测试查询对照 NSW efSearch=64/256 与 IVF nprobe=1/8，逐查询报告 embed_ms、search_ms、llm_ms、workflow_ms 与实际输出 tokens，才能回答在线各阶段占比。上述字段当前一律“未测”，不填估计值。</p>
+<h2>8. 复现与结果来源</h2>
+<h3>原生检索复现</h3>
+<pre># Python 3.12 环境安装 NumPy / LangGraph；完整版本见 native-pip-freeze.txt
+python -m unittest discover -s tests -v
+# 顺序执行官方 runner：metadata → dev/选参 → test → 空间统计
+LAB_BLAS_THREADS=1 python scripts/run_native_experiments.py all
+# 也可独立运行 metadata / dev / test / memory 阶段
+python scripts/run_native_experiments.py dev
+python scripts/run_native_experiments.py test</pre>
+<p>原始记录：<a href="results/native-exact-dev.jsonl">exact 开发</a> · <a href="results/native-graph-dev.jsonl">NSW 开发 6 组</a> · <a href="results/native-cluster-dev.jsonl">IVF 开发 6 组</a> · <a href="results/native-exact-test.jsonl">exact 测试</a> · <a href="results/native-graph-test.jsonl">NSW 测试</a> · <a href="results/native-cluster-test.jsonl">IVF 测试</a> · <a href="results/native-index-memory.jsonl">空间</a>。环境见 <a href="results/native-environment.json">runtime JSON</a> 与 <a href="results/native-pip-freeze.txt">pip freeze</a>。测试日志见 <a href="results/native-unit-tests.log">unittest</a>。</p>
+<h3>课程容器复现（准备好镜像与模型后）</h3>
+<pre>docker compose up -d --build --wait
+# 在宿主执行，脚本内部使用 docker compose exec -T lab bench
+bash scripts/run_experiments.sh all
+# 分阶段可运行 embed / search / memory / online
+# search 先扫描开发集并固定 selected.json，online 复用该构建配置
+# 完成后
+docker compose down</pre>
+<p>容器脚本采用同样 2×3 扫描和选参规则，输出不带 native 前缀的文件，避免覆盖本报告原生数据。原生脚本只运行官方检索 runner，未替代生成服务。容器正式复测后应重新选择配置、更新报告与图，不把 native 结果改名充当 Docker 结果。</p>
+<h3>源码追溯</h3>
+<p>学号分支：<code>2026104511</code>。实验开始时 HEAD 为恢复课程官方初始内容的 <code>d6664bb6d0a427a785e31f0f3cba51e6a5b7daf4</code>；该号是基线提交，实验时索引源码为未提交修改。<strong id="code-commit">索引实现已提交为 c48e6a3e7be125d6e35425a84705e70eb300a0ae。实测运行时 HEAD 仍为基线 + 未提交索引修改；实测索引 SHA256 与该提交中源码一致，可按下列哈希复核。后续报告、曲线及辅助脚本提交不改变索引实测依据。</strong>状态记录只统计 indexes / scripts / tests / benchmark / Dockerfile / compose.yaml，避免结果文件变化误报源码脏状态。脚本生成原始补丁、状态及哈希，不能仅用基线 HEAD 复现实验。</p>
+<pre>indexes/graph.py     8827dacb21347b74e343fcca1b9ed9014eb8ae11bbca64d77ae22c2c54e46883
+indexes/cluster.py   7fcea7e07c05591aa5e872e524dd9e5ae61c3d4a6e3fb27bf6f142441f78c5f8
+benchmark/runner.py  c7669a66178c75850f963b359af60eef6a87e0f630da1f173d3f17dd8f918232</pre>
+<p>完整源文件和冻结向量哈希见 <a href="results/native-file-sha256.json">native-file-sha256.json</a>。官方 README、runner 与 Dockerfile 保持原样。索引代码在测试集与空间测量期间未修改。</p>
+<figure id="latency-recall-figure" style="margin:28px 0"><svg xmlns:xlink="http://www.w3.org/1999/xlink" width="772.950281pt" height="525.647766pt" viewBox="0 0 772.950281 525.647766" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-11-30T13:22:36.448951</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 525.647766 
+L 772.950281 525.647766 
+L 772.950281 0 
+L 0 0 
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 57.055859 369.399574 
+L 758.358334 369.399574 
+L 758.358334 26.877187 
+L 57.055859 26.877187 
+z
+" style="fill: #ffffff"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <defs>
+       <path id="m56cf6b4a0d" d="M 0 0 
+L 0 3.5 
+" style="stroke: #000000; stroke-width: 2"/>
+      </defs>
+      <g>
+       <use xlink:href="#m56cf6b4a0d" x="69.468293" y="369.399574" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_1">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: middle" x="69.468293" y="387.796058" transform="rotate(-0 69.468293 387.796058)">0.00</text>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_2">
+      <g>
+       <use xlink:href="#m56cf6b4a0d" x="154.416139" y="369.399574" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_2">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: middle" x="154.416139" y="387.796058" transform="rotate(-0 154.416139 387.796058)">0.25</text>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_3">
+      <g>
+       <use xlink:href="#m56cf6b4a0d" x="239.363985" y="369.399574" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_3">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: middle" x="239.363985" y="387.796058" transform="rotate(-0 239.363985 387.796058)">0.50</text>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_4">
+      <g>
+       <use xlink:href="#m56cf6b4a0d" x="324.311831" y="369.399574" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_4">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: middle" x="324.311831" y="387.796058" transform="rotate(-0 324.311831 387.796058)">0.75</text>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_5">
+      <g>
+       <use xlink:href="#m56cf6b4a0d" x="409.259678" y="369.399574" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_5">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: middle" x="409.259678" y="387.796058" transform="rotate(-0 409.259678 387.796058)">1.00</text>
+     </g>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_6">
+      <g>
+       <use xlink:href="#m56cf6b4a0d" x="494.207524" y="369.399574" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_6">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: middle" x="494.207524" y="387.796058" transform="rotate(-0 494.207524 387.796058)">1.25</text>
+     </g>
+    </g>
+    <g id="xtick_7">
+     <g id="line2d_7">
+      <g>
+       <use xlink:href="#m56cf6b4a0d" x="579.15537" y="369.399574" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_7">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: middle" x="579.15537" y="387.796058" transform="rotate(-0 579.15537 387.796058)">1.50</text>
+     </g>
+    </g>
+    <g id="xtick_8">
+     <g id="line2d_8">
+      <g>
+       <use xlink:href="#m56cf6b4a0d" x="664.103216" y="369.399574" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_8">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: middle" x="664.103216" y="387.796058" transform="rotate(-0 664.103216 387.796058)">1.75</text>
+     </g>
+    </g>
+    <g id="xtick_9">
+     <g id="line2d_9">
+      <g>
+       <use xlink:href="#m56cf6b4a0d" x="749.051063" y="369.399574" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_9">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: middle" x="749.051063" y="387.796058" transform="rotate(-0 749.051063 387.796058)">2.00</text>
+     </g>
+    </g>
+    <g id="text_10">
+     <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: middle" x="407.707097" y="406.79723" transform="rotate(-0 407.707097 406.79723)">Search latency P50 (ms)</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_10">
+      <path d="M 57.055859 332.226602 
+L 758.358334 332.226602 
+" clip-path="url(#p4e7436d265)" style="fill: none; stroke: #e5e9ed; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_11">
+      <defs>
+       <path id="m392b7bce8b" d="M 0 0 
+L -3.5 0 
+" style="stroke: #000000; stroke-width: 2"/>
+      </defs>
+      <g>
+       <use xlink:href="#m392b7bce8b" x="57.055859" y="332.226602" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_11">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: end" x="50.055859" y="337.924844" transform="rotate(-0 50.055859 337.924844)">0.5</text>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_12">
+      <path d="M 57.055859 279.122356 
+L 758.358334 279.122356 
+" clip-path="url(#p4e7436d265)" style="fill: none; stroke: #e5e9ed; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_13">
+      <g>
+       <use xlink:href="#m392b7bce8b" x="57.055859" y="279.122356" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_12">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: end" x="50.055859" y="284.820598" transform="rotate(-0 50.055859 284.820598)">0.6</text>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_14">
+      <path d="M 57.055859 226.01811 
+L 758.358334 226.01811 
+" clip-path="url(#p4e7436d265)" style="fill: none; stroke: #e5e9ed; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_15">
+      <g>
+       <use xlink:href="#m392b7bce8b" x="57.055859" y="226.01811" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_13">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: end" x="50.055859" y="231.716352" transform="rotate(-0 50.055859 231.716352)">0.7</text>
+     </g>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_16">
+      <path d="M 57.055859 172.913864 
+L 758.358334 172.913864 
+" clip-path="url(#p4e7436d265)" style="fill: none; stroke: #e5e9ed; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_17">
+      <g>
+       <use xlink:href="#m392b7bce8b" x="57.055859" y="172.913864" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_14">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: end" x="50.055859" y="178.612106" transform="rotate(-0 50.055859 178.612106)">0.8</text>
+     </g>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_18">
+      <path d="M 57.055859 119.809618 
+L 758.358334 119.809618 
+" clip-path="url(#p4e7436d265)" style="fill: none; stroke: #e5e9ed; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_19">
+      <g>
+       <use xlink:href="#m392b7bce8b" x="57.055859" y="119.809618" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_15">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: end" x="50.055859" y="125.50786" transform="rotate(-0 50.055859 125.50786)">0.9</text>
+     </g>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_20">
+      <path d="M 57.055859 66.705372 
+L 758.358334 66.705372 
+" clip-path="url(#p4e7436d265)" style="fill: none; stroke: #e5e9ed; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_21">
+      <g>
+       <use xlink:href="#m392b7bce8b" x="57.055859" y="66.705372" style="stroke: #000000; stroke-width: 2"/>
+      </g>
+     </g>
+     <g id="text_16">
+      <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: end" x="50.055859" y="72.403614" transform="rotate(-0 50.055859 72.403614)">1.0</text>
+     </g>
+    </g>
+    <g id="text_17">
+     <text style="font-size: 15px; font-family: 'DejaVu Sans'; text-anchor: middle" x="18.597656" y="198.138381" transform="rotate(-90 18.597656 198.138381)">ANN Recall@10</text>
+    </g>
+   </g>
+   <g id="line2d_22">
+    <path d="M 229.177379 87.94707 
+L 330.930798 72.015797 
+L 521.780236 66.705372 
+" clip-path="url(#p4e7436d265)" style="fill: none; stroke: #0f4d92; stroke-width: 2; stroke-linecap: square"/>
+    <defs>
+     <path id="m5a5110bdf1" d="M 0 4 
+C 1.060812 4 2.078319 3.578535 2.828427 2.828427 
+C 3.578535 2.078319 4 1.060812 4 0 
+C 4 -1.060812 3.578535 -2.078319 2.828427 -2.828427 
+C 2.078319 -3.578535 1.060812 -4 0 -4 
+C -1.060812 -4 -2.078319 -3.578535 -2.828427 -2.828427 
+C -3.578535 -2.078319 -4 -1.060812 -4 0 
+C -4 1.060812 -3.578535 2.078319 -2.828427 2.828427 
+C -2.078319 3.578535 -1.060812 4 0 4 
+z
+" style="stroke: #0f4d92"/>
+    </defs>
+    <g clip-path="url(#p4e7436d265)">
+     <use xlink:href="#m5a5110bdf1" x="229.177379" y="87.94707" style="fill: #0f4d92; stroke: #0f4d92"/>
+     <use xlink:href="#m5a5110bdf1" x="330.930798" y="72.015797" style="fill: #0f4d92; stroke: #0f4d92"/>
+     <use xlink:href="#m5a5110bdf1" x="521.780236" y="66.705372" style="fill: #0f4d92; stroke: #0f4d92"/>
+    </g>
+   </g>
+   <g id="line2d_23">
+    <path d="M 302.515743 66.705372 
+L 459.966406 66.705372 
+L 690.089952 66.705372 
+" clip-path="url(#p4e7436d265)" style="fill: none; stroke: #3775ba; stroke-width: 2; stroke-linecap: square"/>
+    <defs>
+     <path id="m89a88b5a2b" d="M -4 4 
+L 4 4 
+L 4 -4 
+L -4 -4 
+z
+" style="stroke: #3775ba; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#p4e7436d265)">
+     <use xlink:href="#m89a88b5a2b" x="302.515743" y="66.705372" style="fill: #3775ba; stroke: #3775ba; stroke-linejoin: miter"/>
+     <use xlink:href="#m89a88b5a2b" x="459.966406" y="66.705372" style="fill: #3775ba; stroke: #3775ba; stroke-linejoin: miter"/>
+     <use xlink:href="#m89a88b5a2b" x="690.089952" y="66.705372" style="fill: #3775ba; stroke: #3775ba; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="line2d_24">
+    <path d="M 86.245492 305.674479 
+L 119.983889 125.120042 
+L 175.716811 77.326221 
+" clip-path="url(#p4e7436d265)" style="fill: none; stroke: #b64342; stroke-width: 2; stroke-linecap: square"/>
+    <defs>
+     <path id="m3576c3799a" d="M 0 -4 
+L -4 4 
+L 4 4 
+z
+" style="stroke: #b64342; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#p4e7436d265)">
+     <use xlink:href="#m3576c3799a" x="86.245492" y="305.674479" style="fill: #b64342; stroke: #b64342; stroke-linejoin: miter"/>
+     <use xlink:href="#m3576c3799a" x="119.983889" y="125.120042" style="fill: #b64342; stroke: #b64342; stroke-linejoin: miter"/>
+     <use xlink:href="#m3576c3799a" x="175.716811" y="77.326221" style="fill: #b64342; stroke: #b64342; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="line2d_25">
+    <path d="M 80.122112 337.537026 
+L 98.945195 141.051316 
+L 131.338697 82.636646 
+" clip-path="url(#p4e7436d265)" style="fill: none; stroke: #42949e; stroke-width: 2; stroke-linecap: square"/>
+    <defs>
+     <path id="m134f5559b5" d="M -0 5.656854 
+L 5.656854 0 
+L 0 -5.656854 
+L -5.656854 -0 
+z
+" style="stroke: #42949e; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#p4e7436d265)">
+     <use xlink:href="#m134f5559b5" x="80.122112" y="337.537026" style="fill: #42949e; stroke: #42949e; stroke-linejoin: miter"/>
+     <use xlink:href="#m134f5559b5" x="98.945195" y="141.051316" style="fill: #42949e; stroke: #42949e; stroke-linejoin: miter"/>
+     <use xlink:href="#m134f5559b5" x="131.338697" y="82.636646" style="fill: #42949e; stroke: #42949e; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="patch_3">
+    <path d="M 57.055859 369.399574 
+L 57.055859 26.877187 
+" style="fill: none; stroke: #000000; stroke-width: 2; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 57.055859 369.399574 
+L 758.358334 369.399574 
+" style="fill: none; stroke: #000000; stroke-width: 2; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="text_18">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #0f4d92" x="229.177379" y="110.94707" transform="rotate(-0 229.177379 110.94707)">64</text>
+   </g>
+   <g id="text_19">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #0f4d92" x="330.930798" y="95.015797" transform="rotate(-0 330.930798 95.015797)">128</text>
+   </g>
+   <g id="text_20">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #0f4d92" x="521.780236" y="89.705372" transform="rotate(-0 521.780236 89.705372)">256</text>
+   </g>
+   <g id="text_21">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #3775ba" x="302.515743" y="53.705372" transform="rotate(-0 302.515743 53.705372)">64</text>
+   </g>
+   <g id="text_22">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #3775ba" x="459.966406" y="53.705372" transform="rotate(-0 459.966406 53.705372)">128</text>
+   </g>
+   <g id="text_23">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #3775ba" x="690.089952" y="53.705372" transform="rotate(-0 690.089952 53.705372)">256</text>
+   </g>
+   <g id="text_24">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b64342" x="93.245492" y="293.674479" transform="rotate(-0 93.245492 293.674479)">1</text>
+   </g>
+   <g id="text_25">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b64342" x="126.983889" y="113.120042" transform="rotate(-0 126.983889 113.120042)">4</text>
+   </g>
+   <g id="text_26">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b64342" x="187.716811" y="99.326221" transform="rotate(-0 187.716811 99.326221)">8</text>
+   </g>
+   <g id="text_27">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #42949e" x="85.122112" y="360.537026" transform="rotate(-0 85.122112 360.537026)">1</text>
+   </g>
+   <g id="text_28">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #42949e" x="103.945195" y="164.051316" transform="rotate(-0 103.945195 164.051316)">4</text>
+   </g>
+   <g id="text_29">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #42949e" x="136.338697" y="105.636646" transform="rotate(-0 136.338697 105.636646)">8</text>
+   </g>
+   <g id="text_30">
+    <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #333333" x="159.581137" y="52.705372" transform="rotate(-0 159.581137 52.705372)">Exact</text>
+   </g>
+   <g id="text_31">
+    <text style="font-size: 18px; font-family: 'DejaVu Sans'; text-anchor: middle" x="407.707097" y="20.877187" transform="rotate(-0 407.707097 20.877187)">Native dev set: latency vs recall</text>
+   </g>
+   <g id="PathCollection_1">
+    <defs>
+     <path id="mac2749a143" d="M 0 -6.708204 
+L -1.506086 -2.072949 
+L -6.379881 -2.072949 
+L -2.436898 0.791796 
+L -3.942983 5.427051 
+L -0 2.562306 
+L 3.942983 5.427051 
+L 2.436898 0.791796 
+L 6.379881 -2.072949 
+L 1.506086 -2.072949 
+z
+" style="stroke: #333333"/>
+    </defs>
+    <g clip-path="url(#p4e7436d265)">
+     <use xlink:href="#mac2749a143" x="187.581137" y="66.705372" style="fill: #333333; stroke: #333333"/>
+    </g>
+   </g>
+   <g id="legend_1">
+    <g id="line2d_26">
+     <path d="M 218.266628 444.656348 
+L 231.266628 444.656348 
+L 244.266628 444.656348 
+" style="fill: none; stroke: #0f4d92; stroke-width: 2; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#m5a5110bdf1" x="231.266628" y="444.656348" style="fill: #0f4d92; stroke: #0f4d92"/>
+     </g>
+    </g>
+    <g id="text_32">
+     <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start" x="254.666628" y="449.206348" transform="rotate(-0 254.666628 449.206348)">NSW M=8</text>
+    </g>
+    <g id="line2d_27">
+     <path d="M 218.266628 464.157364 
+L 231.266628 464.157364 
+L 244.266628 464.157364 
+" style="fill: none; stroke: #3775ba; stroke-width: 2; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#m89a88b5a2b" x="231.266628" y="464.157364" style="fill: #3775ba; stroke: #3775ba; stroke-linejoin: miter"/>
+     </g>
+    </g>
+    <g id="text_33">
+     <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start" x="254.666628" y="468.707364" transform="rotate(-0 254.666628 468.707364)">NSW M=16</text>
+    </g>
+    <g id="line2d_28">
+     <path d="M 354.283191 444.656348 
+L 367.283191 444.656348 
+L 380.283191 444.656348 
+" style="fill: none; stroke: #b64342; stroke-width: 2; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#m3576c3799a" x="367.283191" y="444.656348" style="fill: #b64342; stroke: #b64342; stroke-linejoin: miter"/>
+     </g>
+    </g>
+    <g id="text_34">
+     <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start" x="390.683191" y="449.206348" transform="rotate(-0 390.683191 449.206348)">IVF-Flat nlist=32</text>
+    </g>
+    <g id="line2d_29">
+     <path d="M 354.283191 464.157364 
+L 367.283191 464.157364 
+L 380.283191 464.157364 
+" style="fill: none; stroke: #42949e; stroke-width: 2; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#m134f5559b5" x="367.283191" y="464.157364" style="fill: #42949e; stroke: #42949e; stroke-linejoin: miter"/>
+     </g>
+    </g>
+    <g id="text_35">
+     <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start" x="390.683191" y="468.707364" transform="rotate(-0 390.683191 468.707364)">IVF-Flat nlist=64</text>
+    </g>
+    <g id="PathCollection_2">
+     <g>
+      <use xlink:href="#mac2749a143" x="537.627878" y="445.793848" style="fill: #333333; stroke: #333333"/>
+     </g>
+    </g>
+    <g id="text_36">
+     <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start" x="561.027878" y="449.206348" transform="rotate(-0 561.027878 449.206348)">Exact</text>
+    </g>
+   </g>
+  </g>
+  <g id="text_37">
+   <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #526578" x="386.972344" y="515.805187" transform="rotate(-0 386.972344 515.805187)">Labels: efSearch (NSW), nprobe (IVF-Flat). 10 queries, 3 repetitions; macOS native, not Docker.</text>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p4e7436d265">
+   <rect x="57.055859" y="26.877187" width="701.302475" height="342.522386"/>
+  </clipPath>
+ </defs>
+</svg>
+
+<figcaption>开发集延迟–召回关系。点旁数字为 NSW 的 efSearch 或 IVF-Flat 的 nprobe；每条线共享一次构建。<a href="figures/recall-latency-native.svg">独立 SVG</a> · <a href="figures/recall-latency-native.png">300 dpi PNG</a>。可运行 <code>python scripts/plot_results.py</code> 从 raw JSONL 重绘；课程结果可用 <code>python scripts/plot_results.py --prefix ''</code> 重绘。正式容器与在线实验仍待完成。</figcaption></figure>
+</main></body></html>
