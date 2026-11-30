@@ -1,0 +1,12 @@
+{
+  "indexes/graph.py": "8827dacb21347b74e343fcca1b9ed9014eb8ae11bbca64d77ae22c2c54e46883",
+  "indexes/cluster.py": "7fcea7e07c05591aa5e872e524dd9e5ae61c3d4a6e3fb27bf6f142441f78c5f8",
+  "benchmark/runner.py": "c7669a66178c75850f963b359af60eef6a87e0f630da1f173d3f17dd8f918232",
+  "data/documents.npy": "c86719793a7a5af62c8bff7c058c34eb098ce8b083dbecaad0b954adbb42218a",
+  "data/questions.npy": "eec66b7533ec94c776d3febe3adcd6c64ede06741bb2a2d32b645244ee310f24",
+  "data/exact_top50.npy": "700c9621d7c6937c96a9f0ef25c757f7ec942a96b9f22a1f1762d8138117af56",
+  "scripts/experiment_tools.py": "26d0a33f8e7fa2d687751f6aba78cdb8cf60eedebed01d8d65782071140c2aeb",
+  "scripts/run_experiments.sh": "6c76ff2309d52847d3dd4dfef6549fb529ca5cebf21ebc2215114b303a4be89a",
+  "scripts/run_native_experiments.py": "5cc2486f17d3bab4e4c478d0ee6f2c21323cf3b3ec86cbf073f37a4c674052d8",
+  "tests/test_indexes.py": "19838a8a61abc703ca4f264b48275bf54276746538ad6948956bc2add359d598"
+}

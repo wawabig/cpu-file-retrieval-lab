@@ -1,0 +1,206 @@
+diff --git a/indexes/cluster.py b/indexes/cluster.py
+index d429559..294b34c 100644
+--- a/indexes/cluster.py
++++ b/indexes/cluster.py
+@@ -1,11 +1,99 @@
+-"""Implement one cluster (for example IVF-PQ) index. You may change all parameter names."""
++"""Handwritten spherical k-means IVF-Flat, with full float32 vectors (NO PQ).
++
++Seeded k-means++ initializes centers. Assignment/update uses cosine similarity
++and normalized means. Each query probes nprobe nearest centroids and ranks
++only those posting-list vectors by exact inner product. nprobe >= nlist gives
++an exhaustive result. Corpus vectors are assumed normalized, as in the lab.
++"""
++import numbers
++import numpy as np
++
++
++def _integer(name, value, minimum):
++    if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Integral):
++        raise ValueError(name + " must be an integer")
++    value = int(value)
++    if value < minimum:
++        raise ValueError(name + " must be >= " + str(minimum))
++    return value
+ 
+ 
+ class Index:
+-    def __init__(self, vectors, nlist=64, m=16, nbits=4):
+-        """Build once from N x 384 normalized float32 vectors."""
+-        raise NotImplementedError("Implement your offline index construction")
++    def __init__(self, vectors, nlist=64, niter=20, seed=42):
++        """Build IVF-Flat. Requested nlist is clamped to N for tiny corpora."""
++        requested = _integer("nlist", nlist, 1)
++        self.niter = _integer("niter", niter, 1)
++        self.seed = _integer("seed", seed, 0)
++        self.vectors = np.array(vectors, dtype=np.float32, order="C", copy=True)
++        if self.vectors.ndim != 2 or self.vectors.shape[1] == 0:
++            raise ValueError("vectors must have shape (N, D), D > 0")
++        if not np.isfinite(self.vectors).all():
++            raise ValueError("vectors must be finite")
++        self.n, self.dim = self.vectors.shape
++        self.nlist = min(requested, self.n)
++        self.centroids = np.empty((self.nlist, self.dim), dtype=np.float32)
++        if not self.n:
++            self.lists = tuple()
++            return
++        rng = np.random.default_rng(self.seed)
++        selected = np.zeros(self.n, dtype=bool)
++        first = int(rng.integers(self.n))
++        closest = np.full(self.n, np.inf, dtype=np.float64)
++        for i in range(self.nlist):
++            if i:
++                weights = np.maximum(closest, 0)
++                weights[selected] = 0
++                total = weights.sum()
++                first = int(rng.choice(self.n, p=weights / total)) if total > 1e-12 else int(np.flatnonzero(~selected)[0])
++            selected[first] = True
++            self.centroids[i] = self.vectors[first]
++            # Squared Euclidean distance is 2(1-cos) on unit vectors.
++            closest = np.minimum(closest, 2.0 - 2.0 * (self.vectors @ self.centroids[i]))
++        previous = None
++        for _ in range(self.niter):
++            labels, assigned_scores = self._assign()
++            if previous is not None and np.array_equal(previous, labels):
++                break
++            previous = labels.copy()
++            counts = np.bincount(labels, minlength=self.nlist)
++            sums = np.zeros_like(self.centroids)
++            np.add.at(sums, labels, self.vectors)
++            norms = np.linalg.norm(sums, axis=1)
++            usable = (counts > 0) & (norms > 1e-12)
++            self.centroids[usable] = sums[usable] / norms[usable, None]
++            # Reseed empty/cancelling clusters from poorly represented rows.
++            bad = np.flatnonzero(~usable)
++            if bad.size:
++                worst = np.argsort(assigned_scores, kind="stable")[:len(bad)]
++                self.centroids[bad] = self.vectors[worst]
++        labels, _ = self._assign()
++        self.lists = tuple(np.flatnonzero(labels == i).astype(np.int32) for i in range(self.nlist))
++
++    def _assign(self):
++        labels = np.empty(self.n, dtype=np.int32)
++        best = np.empty(self.n, dtype=np.float32)
++        # Bound temporary assignment memory for larger corpora.
++        for start in range(0, self.n, 2048):
++            stop = min(start + 2048, self.n)
++            scores = self.vectors[start:stop] @ self.centroids.T
++            rows = np.argmax(scores, axis=1)
++            labels[start:stop] = rows
++            best[start:stop] = scores[np.arange(stop - start), rows]
++        return labels, best
+ 
+     def search(self, query, k, nprobe=4):
+-        """Return at most k distinct chunk row IDs ranked from best to worst."""
+-        raise NotImplementedError("Implement your online ANN search")
++        """Return up to k unique IDs from probed lists, similarity descending."""
++        k = _integer("k", k, 0)
++        nprobe = _integer("nprobe", nprobe, 1)
++        query = np.asarray(query, dtype=np.float32)
++        if query.shape != (self.dim,) or not np.isfinite(query).all():
++            raise ValueError("query must be a finite D-vector")
++        k = min(k, self.n)
++        if not k:
++            return np.empty(0, dtype=np.int64)
++        centroid_scores = self.centroids @ query
++        probes = np.argsort(-centroid_scores, kind="stable")[:min(nprobe, self.nlist)]
++        candidates = np.concatenate([self.lists[i] for i in probes])
++        scores = self.vectors[candidates] @ query
++        order = np.lexsort((candidates, -scores))[:k]
++        return candidates[order].astype(np.int64, copy=False)
+diff --git a/indexes/graph.py b/indexes/graph.py
+index bb899d2..a6d5f4e 100644
+--- a/indexes/graph.py
++++ b/indexes/graph.py
+@@ -1,11 +1,86 @@
+-"""Implement one graph (for example HNSW) index. You may change all parameter names."""
++"""Single-layer Navigable Small World (NSW), written with NumPy and heapq.
++
++M is the number of neighbors selected when inserting a node. Reciprocal edges
++can give existing nodes higher degrees (this is NSW, not degree-capped HNSW).
++Insertion always links the preceding node, so even very small M yields a
++connected graph. No external ANN implementation or exhaustive query fallback.
++"""
++import heapq
++import numbers
++import numpy as np
++
++
++def _integer(name, value, minimum):
++    if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Integral):
++        raise ValueError(name + " must be an integer")
++    value = int(value)
++    if value < minimum:
++        raise ValueError(name + " must be >= " + str(minimum))
++    return value
+ 
+ 
+ class Index:
+     def __init__(self, vectors, M=16, efConstruction=100):
+-        """Build once from N x 384 normalized float32 vectors."""
+-        raise NotImplementedError("Implement your offline index construction")
++        """Build deterministically from finite N x D vectors (D=384 in lab)."""
++        self.M = _integer("M", M, 1)
++        self.efConstruction = _integer("efConstruction", efConstruction, 1)
++        self.vectors = np.array(vectors, dtype=np.float32, order="C", copy=True)
++        if self.vectors.ndim != 2 or self.vectors.shape[1] == 0:
++            raise ValueError("vectors must have shape (N, D), D > 0")
++        if not np.isfinite(self.vectors).all():
++            raise ValueError("vectors must be finite")
++        self.n, self.dim = self.vectors.shape
++        adjacency = [[] for _ in range(self.n)]
++        self.graph = adjacency
++        for row in range(1, self.n):
++            candidates = self._search(self.vectors[row], max(self.M, self.efConstruction), row)
++            # A spanning path prevents disconnected components after insertion.
++            selected = [row - 1]
++            for neighbor in candidates:
++                if neighbor != row - 1 and len(selected) < self.M:
++                    selected.append(neighbor)
++            for neighbor in selected:
++                adjacency[row].append(neighbor)
++                adjacency[neighbor].append(row)
++        # Compact arrays replace construction-time Python lists for queries.
++        self.graph = tuple(np.asarray(neighbors, dtype=np.int32) for neighbors in adjacency)
++
++    def _search(self, query, ef, size):
++        if not size:
++            return []
++        ef = min(ef, size)
++        initial = float(self.vectors[0] @ query)
++        candidates = [(-initial, 0)]  # best unexplored first
++        retained = [(initial, 0)]  # worst retained first; ties prefer small IDs
++        visited = {0}
++        while candidates:
++            negative_score, row = heapq.heappop(candidates)
++            score = -negative_score
++            if len(retained) >= ef and score < retained[0][0]:
++                break
++            fresh = [int(i) for i in self.graph[row] if int(i) not in visited]
++            visited.update(fresh)
++            if not fresh:
++                continue
++            scores = self.vectors[fresh] @ query
++            for neighbor, similarity in zip(fresh, scores):
++                similarity = float(similarity)
++                item = (similarity, -neighbor)
++                if len(retained) < ef or item > retained[0]:
++                    heapq.heappush(candidates, (-similarity, neighbor))
++                    heapq.heappush(retained, item)
++                    if len(retained) > ef:
++                        heapq.heappop(retained)
++        return [-negative_id for _, negative_id in sorted(retained, reverse=True)]
+ 
+     def search(self, query, k, efSearch=128):
+-        """Return at most k distinct chunk row IDs ranked from best to worst."""
+-        raise NotImplementedError("Implement your online ANN search")
++        """Return unique row IDs by decreasing inner product; ties by row ID."""
++        k = _integer("k", k, 0)
++        ef = _integer("efSearch", efSearch, 1)
++        query = np.asarray(query, dtype=np.float32)
++        if query.shape != (self.dim,) or not np.isfinite(query).all():
++            raise ValueError("query must be a finite D-vector")
++        k = min(k, self.n)
++        if not k:
++            return np.empty(0, dtype=np.int64)
++        return np.asarray(self._search(query, max(k, ef), self.n)[:k], dtype=np.int64)

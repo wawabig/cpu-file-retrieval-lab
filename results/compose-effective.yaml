@@ -1,0 +1,19 @@
+name: lab-2026104511
+services:
+  lab:
+    cpus: 4
+    image: cpu-file-retrieval-lab:2.0
+    network_mode: none
+    volumes:
+      - type: bind
+        source: /Users/griffin/Documents/Codex/2026-11-30/rag-readme-https-github-com-w/outputs/lab-2026104511/indexes
+        target: /lab/indexes
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /Users/griffin/Documents/Codex/2026-11-30/rag-readme-https-github-com-w/outputs/lab-2026104511/results
+        target: /lab/results
+        bind: {}
+    build:
+      context: /Users/griffin/Documents/Codex/2026-11-30/rag-readme-https-github-com-w/outputs/lab-2026104511
+      dockerfile: Dockerfile

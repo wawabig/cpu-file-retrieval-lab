@@ -1,0 +1,110 @@
+[
+    {
+        "Id": "sha256:5f4f660511fba4f07cb67a581d45af5725559ecbf726b59b14b38934c76821e2",
+        "RepoTags": [
+            "cpu-file-retrieval-lab:2.0"
+        ],
+        "RepoDigests": [
+            "cpu-file-retrieval-lab@sha256:5f4f660511fba4f07cb67a581d45af5725559ecbf726b59b14b38934c76821e2"
+        ],
+        "Comment": "buildkit.dockerfile.v0",
+        "Created": "2026-11-30T05:41:54.533220628Z",
+        "Config": {
+            "Env": [
+                "PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "LANG=C.UTF-8",
+                "GPG_KEY=A035C8C19219BA821ECEA86B64E628F8D684696D",
+                "PYTHON_VERSION=3.11.13",
+                "PYTHON_SHA256=8fb5f9fbc7609fa822cb31549884575db7fd9657cbffb89510b5d7975963a83a",
+                "PYTHONUNBUFFERED=1",
+                "PYTHONDONTWRITEBYTECODE=1",
+                "PIP_DISABLE_PIP_VERSION_CHECK=1",
+                "LD_LIBRARY_PATH=/opt/llama",
+                "PYTHONPATH=/lab",
+                "LAB_ENCODER=/models/encoder",
+                "HF_HUB_OFFLINE=1",
+                "LAB_BLAS_THREADS=1",
+                "LAB_MODEL_THREADS=4",
+                "TOKENIZERS_PARALLELISM=false"
+            ],
+            "Cmd": [
+                "/opt/llama/llama-server",
+                "-m",
+                "/models/generator/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+                "--alias",
+                "rag-lab",
+                "-ngl",
+                "0",
+                "-t",
+                "4",
+                "-tb",
+                "4",
+                "-c",
+                "2048",
+                "-np",
+                "1",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "8080"
+            ],
+            "WorkingDir": "/lab",
+            "Labels": {
+                "com.docker.compose.project": "lab-2026104511",
+                "com.docker.compose.service": "lab",
+                "com.docker.compose.version": "5.7.1"
+            },
+            "ArgsEscaped": true,
+            "Healthcheck": {
+                "Test": [
+                    "CMD-SHELL",
+                    "python -c \"import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=3).close()\""
+                ],
+                "Interval": 3000000000,
+                "Timeout": 5000000000,
+                "StartPeriod": 30000000000
+            }
+        },
+        "Architecture": "arm64",
+        "Os": "linux",
+        "Size": 2598468339,
+        "RootFS": {
+            "Type": "layers",
+            "Layers": [
+                "sha256:3e5d01a55aea2c9ea64c3cfef2bb870df4b01c7e206103a970d4c3dc6caed96b",
+                "sha256:90a0fc037abe5532a47ce3ae4963520eb53b49530405e786dd4fdae69c54e495",
+                "sha256:aaa20ee99588f3891d2ee732569bf26e96db80e7bf384f83186c34e92490e87f",
+                "sha256:6f7ddfa978a25bd6b0fbb921f1a09755d78d6f214574233a75a5ee27e559819b",
+                "sha256:6de5db922c61580287313419c207f3a884ee85c83dff30a5da5cd709a7b38e2b",
+                "sha256:d9bd6ff1f7aca37311ce3aa72244a12c8d6ddfb549b66935c28b1ed3dc0b8567",
+                "sha256:316ca8fd9266354e6aa14aa4c5a8d4c406d425bc402c84c6a22a6c0612b4bdda",
+                "sha256:b72810b81a28db02285e92c903512fffc700d8aeaff05822f4bc5029ae862fde",
+                "sha256:30e87b19a25542871667d07d93869333880d4cac5168ad5efff930f4c5b1633f",
+                "sha256:b751fd419c898c3b9337b01ae06429288ebea5f501ed4705255671832b698d73",
+                "sha256:55f5e75622cdf57882569eba597792c1e62aa386a51361ae7c3b3dd92068f96b",
+                "sha256:1f2d47461b21550632fededbf85a6f7f8e2d07b5ef77d46e8abc969fd725e19b",
+                "sha256:a2dd1af6db9cb9326c1982b4a9e2956f246627fa1095107c890c37c5c36e54c6",
+                "sha256:b0f1db2c3389931a1062a55baae40e9b133bb448db217bec2d348de43440fb1c",
+                "sha256:22ab0cdac452a6a96baf0278128f32d636ef4d137a7b295f192819a5984461e9",
+                "sha256:11282eb0c0eec7a165d3da1ea06507f981e81c6578339bb5bcd592cfe3c9f50f",
+                "sha256:dff7717f7d02ac67f5eb8fe0f2a16f9082136576cc0ef935b9b39f893b0e1e37"
+            ]
+        },
+        "Metadata": {
+            "LastTagTime": "2026-11-30T05:42:08.463151677Z"
+        },
+        "Descriptor": {
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "digest": "sha256:5f4f660511fba4f07cb67a581d45af5725559ecbf726b59b14b38934c76821e2",
+            "size": 856
+        },
+        "Identity": {
+            "Build": [
+                {
+                    "Ref": "h54f2e3xjrnitw5l6a13d32jq",
+                    "CreatedAt": "2026-11-30T05:42:15.972005805Z"
+                }
+            ]
+        }
+    }
+]

@@ -1,0 +1,317 @@
+[
+    {
+        "Id": "efd6cece5bcbb9df8ffa9eec33f1e043e1eb69d51a2283c8be3adfe526e80651",
+        "Created": "2026-11-30T05:42:16.11715118Z",
+        "Path": "/opt/llama/llama-server",
+        "Args": [
+            "-m",
+            "/models/generator/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            "--alias",
+            "rag-lab",
+            "-ngl",
+            "0",
+            "-t",
+            "4",
+            "-tb",
+            "4",
+            "-c",
+            "2048",
+            "-np",
+            "1",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "8080"
+        ],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 8489,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-11-30T05:42:19.445784709Z",
+            "FinishedAt": "0001-01-01T00:00:00Z",
+            "Health": {
+                "Status": "healthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-11-30T05:42:43.434341554Z",
+                        "End": "2026-11-30T05:42:43.561719679Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-11-30T05:42:46.563884722Z",
+                        "End": "2026-11-30T05:42:46.697779347Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-11-30T05:42:49.702196418Z",
+                        "End": "2026-11-30T05:42:49.838265126Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-11-30T05:42:52.843515419Z",
+                        "End": "2026-11-30T05:42:52.971978461Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-11-30T05:42:55.973217754Z",
+                        "End": "2026-11-30T05:42:56.113437587Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:5f4f660511fba4f07cb67a581d45af5725559ecbf726b59b14b38934c76821e2",
+        "ResolvConfPath": "/var/lib/docker/containers/efd6cece5bcbb9df8ffa9eec33f1e043e1eb69d51a2283c8be3adfe526e80651/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/efd6cece5bcbb9df8ffa9eec33f1e043e1eb69d51a2283c8be3adfe526e80651/hostname",
+        "HostsPath": "/var/lib/docker/containers/efd6cece5bcbb9df8ffa9eec33f1e043e1eb69d51a2283c8be3adfe526e80651/hosts",
+        "LogPath": "",
+        "Name": "/lab-2026104511-lab-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "/Users/griffin/Documents/Codex/2026-11-30/rag-readme-https-github-com-w/outputs/lab-2026104511/indexes:/lab/indexes:ro",
+                "/Users/griffin/Documents/Codex/2026-11-30/rag-readme-https-github-com-w/outputs/lab-2026104511/results:/lab/results:rw"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "local",
+                "Config": {}
+            },
+            "NetworkMode": "none",
+            "PortBindings": {},
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 0,
+            "NanoCpus": 4000000000,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 0,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/acpi",
+                "/proc/asound",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/sys/devices/virtual/powercap",
+                "/sys/firmware"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "Storage": {
+            "RootFS": {
+                "Snapshot": {
+                    "Name": "overlayfs"
+                }
+            }
+        },
+        "Mounts": [
+            {
+                "Type": "bind",
+                "Source": "/Users/griffin/Documents/Codex/2026-11-30/rag-readme-https-github-com-w/outputs/lab-2026104511/indexes",
+                "Destination": "/lab/indexes",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": "rprivate"
+            },
+            {
+                "Type": "bind",
+                "Source": "/Users/griffin/Documents/Codex/2026-11-30/rag-readme-https-github-com-w/outputs/lab-2026104511/results",
+                "Destination": "/lab/results",
+                "Mode": "rw",
+                "RW": true,
+                "Propagation": "rprivate"
+            }
+        ],
+        "Config": {
+            "Hostname": "efd6cece5bcb",
+            "Domainname": "",
+            "User": "",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "LANG=C.UTF-8",
+                "GPG_KEY=A035C8C19219BA821ECEA86B64E628F8D684696D",
+                "PYTHON_VERSION=3.11.13",
+                "PYTHON_SHA256=8fb5f9fbc7609fa822cb31549884575db7fd9657cbffb89510b5d7975963a83a",
+                "PYTHONUNBUFFERED=1",
+                "PYTHONDONTWRITEBYTECODE=1",
+                "PIP_DISABLE_PIP_VERSION_CHECK=1",
+                "LD_LIBRARY_PATH=/opt/llama",
+                "PYTHONPATH=/lab",
+                "LAB_ENCODER=/models/encoder",
+                "HF_HUB_OFFLINE=1",
+                "LAB_BLAS_THREADS=1",
+                "LAB_MODEL_THREADS=4",
+                "TOKENIZERS_PARALLELISM=false"
+            ],
+            "Cmd": [
+                "/opt/llama/llama-server",
+                "-m",
+                "/models/generator/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+                "--alias",
+                "rag-lab",
+                "-ngl",
+                "0",
+                "-t",
+                "4",
+                "-tb",
+                "4",
+                "-c",
+                "2048",
+                "-np",
+                "1",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "8080"
+            ],
+            "Healthcheck": {
+                "Test": [
+                    "CMD-SHELL",
+                    "python -c \"import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=3).close()\""
+                ],
+                "Interval": 3000000000,
+                "Timeout": 5000000000,
+                "StartPeriod": 30000000000
+            },
+            "Image": "cpu-file-retrieval-lab:2.0",
+            "Volumes": null,
+            "WorkingDir": "/lab",
+            "Entrypoint": null,
+            "Labels": {
+                "com.docker.compose.config-hash": "f3355750e7b5246239ae87a957b5d32830bd7c35a9a7d6fb7d57649a118c5ac2",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "",
+                "com.docker.compose.image": "sha256:1e846197afc6e34af07e294f14a11606be7aa079d9c58d93043b3c11907183e7",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "lab-2026104511",
+                "com.docker.compose.project.config_files": "/Users/griffin/Documents/Codex/2026-11-30/rag-readme-https-github-com-w/outputs/lab-2026104511/compose.yaml",
+                "com.docker.compose.project.working_dir": "/Users/griffin/Documents/Codex/2026-11-30/rag-readme-https-github-com-w/outputs/lab-2026104511",
+                "com.docker.compose.service": "lab",
+                "com.docker.compose.version": "5.7.1"
+            }
+        },
+        "NetworkSettings": {
+            "SandboxID": "caa083dfb736ebdb295f0c128d74d7e7a1be362f3b75fa44c519915bd90a3ba2",
+            "SandboxKey": "/var/run/docker/netns/caa083dfb736",
+            "Ports": {},
+            "Networks": {
+                "none": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": null,
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "06f9b7d1c2f0d1a98e7a055701dfc5e7e0dfdec32d015aefef2aef43fe6ea498",
+                    "EndpointID": "6978c65b199946c486b24e3c10a890c5b54e0e24d2918fc0094821a695674777",
+                    "Gateway": "",
+                    "IPAddress": "",
+                    "MacAddress": "",
+                    "IPPrefixLen": 0,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": null
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:1e846197afc6e34af07e294f14a11606be7aa079d9c58d93043b3c11907183e7",
+            "size": 3525,
+            "platform": {
+                "architecture": "arm64",
+                "os": "linux"
+            }
+        }
+    }
+]

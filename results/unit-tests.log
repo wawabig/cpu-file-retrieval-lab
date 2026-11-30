@@ -1,0 +1,15 @@
+test_clustered_synthetic_recall (__main__.IndexTests.test_clustered_synthetic_recall) ... ok
+test_contract (__main__.IndexTests.test_contract) ... ok
+test_empty_zero_and_large_k (__main__.IndexTests.test_empty_zero_and_large_k) ... ok
+test_graph_approximate_recall (__main__.IndexTests.test_graph_approximate_recall) ... ok
+test_graph_connected (__main__.IndexTests.test_graph_connected) ... ok
+test_graph_full_width_matches_exact (__main__.IndexTests.test_graph_full_width_matches_exact) ... ok
+test_invalid_parameters (__main__.IndexTests.test_invalid_parameters) ... ok
+test_ivf_full_probe_matches_exact (__main__.IndexTests.test_ivf_full_probe_matches_exact) ... ok
+test_reproducibility (__main__.IndexTests.test_reproducibility) ... ok
+test_ties_and_degenerate_clusters (__main__.IndexTests.test_ties_and_degenerate_clusters) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.457s
+
+OK

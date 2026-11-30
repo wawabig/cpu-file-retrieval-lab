@@ -1,0 +1,82 @@
+{
+  "exact-dev": {
+    "summaries": 1,
+    "queries": 10
+  },
+  "graph-dev": {
+    "summaries": 6,
+    "queries": 10
+  },
+  "cluster-dev": {
+    "summaries": 6,
+    "queries": 10
+  },
+  "exact-test": {
+    "summaries": 1,
+    "queries": 40
+  },
+  "graph-test": {
+    "summaries": 1,
+    "queries": 40
+  },
+  "cluster-test": {
+    "summaries": 1,
+    "queries": 40
+  },
+  "online-exact": [
+    {
+      "search": {},
+      "queries": [
+        "00001",
+        "00026",
+        "00049"
+      ]
+    }
+  ],
+  "online-graph": [
+    {
+      "search": {
+        "efSearch": 64
+      },
+      "queries": [
+        "00001",
+        "00026",
+        "00049"
+      ]
+    },
+    {
+      "search": {
+        "efSearch": 256
+      },
+      "queries": [
+        "00001",
+        "00026",
+        "00049"
+      ]
+    }
+  ],
+  "online-cluster": [
+    {
+      "search": {
+        "nprobe": 1
+      },
+      "queries": [
+        "00001",
+        "00026",
+        "00049"
+      ]
+    },
+    {
+      "search": {
+        "nprobe": 8
+      },
+      "queries": [
+        "00001",
+        "00026",
+        "00049"
+      ]
+    }
+  ],
+  "source_and_data_sha256_unchanged": true,
+  "test_log_pass": true
+}

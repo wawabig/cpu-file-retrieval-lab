@@ -1,0 +1,65 @@
+{
+  "graph": {
+    "build": {
+      "M": 8,
+      "efConstruction": 100
+    },
+    "search": {
+      "efSearch": 64
+    },
+    "dev_summary": {
+      "type": "summary",
+      "mode": "search",
+      "index": "graph",
+      "split": "dev",
+      "build": {
+        "M": 8,
+        "efConstruction": 100
+      },
+      "search": {
+        "efSearch": 64
+      },
+      "build_ms": 3428.009125,
+      "queries": 10,
+      "repetitions": 3,
+      "ann_recall10": 0.9599999999999999,
+      "file_hit5": 0.3,
+      "search_p50_ms": 0.470021,
+      "search_p95_ms": 0.5317161499999999,
+      "workflow_p50_ms": 0.7303744999999999
+    }
+  },
+  "cluster": {
+    "build": {
+      "nlist": 64,
+      "niter": 20,
+      "seed": 42
+    },
+    "search": {
+      "nprobe": 8
+    },
+    "dev_summary": {
+      "type": "summary",
+      "mode": "search",
+      "index": "cluster",
+      "split": "dev",
+      "build": {
+        "nlist": 64,
+        "niter": 20,
+        "seed": 42
+      },
+      "search": {
+        "nprobe": 8
+      },
+      "build_ms": 297.66075,
+      "queries": 10,
+      "repetitions": 3,
+      "ann_recall10": 0.9700000000000001,
+      "file_hit5": 0.4000000000000001,
+      "search_p50_ms": 0.1820835,
+      "search_p95_ms": 0.29424154999999996,
+      "workflow_p50_ms": 0.435937
+    }
+  },
+  "selection_rule": "min P50 among dev Recall@10 >= .95; tie: max Hit@5 then recall; fallback: max recall, max Hit@5, min P50"
+}

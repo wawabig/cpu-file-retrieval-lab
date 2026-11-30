@@ -1,0 +1,12 @@
+{
+  "platform": "macOS-26.6-arm64-arm-64bit",
+  "machine": "arm64",
+  "cpu": "arm",
+  "logical_cpus_visible": 10,
+  "memory": "unavailable",
+  "python": "3.12.14 (main, Aug 25 2026, 13:50:33) [Clang 22.1.3 ]",
+  "numpy": "2.3.5",
+  "LAB_BLAS_THREADS": "1",
+  "execution_context": "native macOS fallback; NOT course Docker / 4-vCPU environment",
+  "source": "observed runtime; CPU count and memory may describe host rather than cgroup limits"
+}
